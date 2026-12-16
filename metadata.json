@@ -1,0 +1,6 @@
+{
+  "name": "Chess Live 3D",
+  "description": "Professional 3D Chess Live game with AI opponent (Levels I-VI), Local 2-Player, and Online Multiplayer with WhatsApp invitation and connected players list.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
