@@ -4,6 +4,7 @@ import { GameOptions, GameMode, TimeControl } from '@/types/chess';
 import { getAIMove } from '@/lib/chess-ai';
 import { soundManager } from '@/lib/sound';
 import { ChessPiece } from '@/components/ChessPiece';
+import { WhatsAppChat } from '@/components/WhatsAppChat';
 import confetti from 'canvas-confetti';
 import { Undo2, Lightbulb, Volume2, VolumeX, Award, Clock } from 'lucide-react';
 
@@ -423,6 +424,14 @@ export function ChessGame({
           <Award className="w-5 h-5" />
         </div>
       </div>
+
+      {/* WhatsApp Chat Integration for online rooms */}
+      <WhatsAppChat
+        roomId={roomId}
+        playerName={options.playerName}
+        opponentName={mode === 'one_player' ? options.opponentName : 'Oponente'}
+        isHost={onlineColor === 'w'}
+      />
 
       {/* Game Over Modal overlay */}
       {gameOverMessage && (
