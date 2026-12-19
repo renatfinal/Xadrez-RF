@@ -46,7 +46,8 @@ export default function Page() {
       playerName: 'Player',
       opponentName: 'Android',
       level: 'I',
-      pieceStyle: 'copper',
+      pieceStyle: 'realistic_3d',
+      timeControl: 'unlimited',
       soundEnabled: true,
     };
   });

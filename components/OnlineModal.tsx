@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { ConnectedPlayer, OnlineRoom } from '@/types/chess';
-import { Globe, MessageCircle, Users, Copy, Check, ArrowLeft, Play } from 'lucide-react';
+import { OnlineRoom } from '@/types/chess';
+import { Globe, MessageCircle, Users, Copy, Check, ArrowLeft, Play, Swords } from 'lucide-react';
 
 interface OnlineModalProps {
   playerName: string;
@@ -8,46 +8,109 @@ interface OnlineModalProps {
   onJoinOnlineGame: (roomId: string, color: 'w' | 'b') => void;
 }
 
+interface ActiveUser {
+  id: string;
+  name: string;
+  status: 'available' | 'in_game';
+  lastSeen: number;
+}
+
+interface GameChallenge {
+  id: string;
+  fromId: string;
+  fromName: string;
+  toId: string;
+  roomId: string;
+  status: 'pending' | 'accepted' | 'declined';
+}
+
+function generateId() {
+  return Math.random().toString(36).substring(2, 9);
+}
+
 export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModalProps) {
   const [copied, setCopied] = useState(false);
   const [activeRooms, setActiveRooms] = useState<OnlineRoom[]>([]);
   const [myRoomId, setMyRoomId] = useState<string | null>(null);
+  const [onlineUsers, setOnlineUsers] = useState<ActiveUser[]>([]);
+  const [incomingChallenge, setIncomingChallenge] = useState<GameChallenge | null>(null);
+  const [sentChallengeTo, setSentChallengeTo] = useState<string | null>(null);
 
-  // Simulated connected players + real localStorage rooms
-  const [connectedPlayers] = useState<ConnectedPlayer[]>([
-    { id: '1', name: 'Grandmaster_Alex', status: 'available', rating: 1850, avatar: '👑' },
-    { id: '2', name: 'ChessKnight99', status: 'available', rating: 1620, avatar: '🛡️' },
-    { id: '3', name: 'Victoria_Queen', status: 'in_game', rating: 1740, avatar: '⚔️' },
-    { id: '4', name: 'Bobby_F', status: 'available', rating: 1910, avatar: '🏆' },
-  ]);
+  const myId = React.useMemo(() => {
+    let id = localStorage.getItem('chess_live_my_id');
+    if (!id) {
+      id = 'user_' + generateId();
+      localStorage.setItem('chess_live_my_id', id);
+    }
+    return id;
+  }, []);
 
+  // Presence heartbeat & rooms polling
   useEffect(() => {
-    // Load rooms from localStorage
-    const loadRooms = () => {
+    const updatePresence = () => {
       try {
-        const stored = localStorage.getItem('chess_live_rooms');
-        if (stored) {
-          const rooms: OnlineRoom[] = JSON.parse(stored);
+        const now = Date.now();
+        const storedUsers = localStorage.getItem('chess_live_active_users');
+        let users: ActiveUser[] = storedUsers ? JSON.parse(storedUsers) : [];
+
+        // Remove stale users (> 10 seconds inactive)
+        users = users.filter(u => u.id !== myId && now - u.lastSeen < 10000);
+
+        // Add/Update me
+        users.push({
+          id: myId,
+          name: playerName || 'Player',
+          status: 'available',
+          lastSeen: now,
+        });
+
+        localStorage.setItem('chess_live_active_users', JSON.stringify(users));
+        setOnlineUsers(users.filter(u => u.id !== myId));
+
+        // Poll rooms
+        const storedRooms = localStorage.getItem('chess_live_rooms');
+        if (storedRooms) {
+          const rooms: OnlineRoom[] = JSON.parse(storedRooms);
           setActiveRooms(rooms.filter(r => r.status === 'waiting' || r.status === 'playing'));
+        }
+
+        // Poll challenges sent to me
+        const storedChallenges = localStorage.getItem('chess_live_challenges');
+        if (storedChallenges) {
+          const challenges: GameChallenge[] = JSON.parse(storedChallenges);
+          const myChallenge = challenges.find(c => c.toId === myId && c.status === 'pending');
+          if (myChallenge) {
+            setIncomingChallenge(myChallenge);
+          }
+
+          // Check if my sent challenge was accepted
+          if (sentChallengeTo) {
+            const mySent = challenges.find(c => c.fromId === myId && c.roomId === sentChallengeTo);
+            if (mySent && mySent.status === 'accepted') {
+              setSentChallengeTo(null);
+              onJoinOnlineGame(mySent.roomId, 'w'); // Host plays white
+            }
+          }
         }
       } catch {
         // ignore
       }
     };
-    loadRooms();
-    const interval = setInterval(loadRooms, 2000);
+
+    updatePresence();
+    const interval = setInterval(updatePresence, 1500);
     return () => clearInterval(interval);
-  }, []);
+  }, [myId, playerName, sentChallengeTo, onJoinOnlineGame]);
 
   const createRoom = () => {
-    const roomId = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const roomId = generateId().toUpperCase();
     const newRoom: OnlineRoom = {
       id: roomId,
       hostName: playerName,
       fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
       turn: 'w',
       status: 'waiting',
-      lastUpdated: Date.now(),
+      lastUpdated: 1,
     };
 
     try {
@@ -57,6 +120,74 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
       localStorage.setItem('chess_live_rooms', JSON.stringify(updated));
       setMyRoomId(roomId);
       setActiveRooms(updated);
+    } catch {
+      // ignore
+    }
+  };
+
+  const challengeUser = (targetUser: ActiveUser) => {
+    const roomId = 'room_' + generateId().toUpperCase();
+    
+    // Create room
+    const newRoom: OnlineRoom = {
+      id: roomId,
+      hostName: playerName,
+      guestName: targetUser.name,
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      turn: 'w',
+      status: 'waiting',
+      lastUpdated: 1,
+    };
+
+    try {
+      const storedRooms = localStorage.getItem('chess_live_rooms');
+      const rooms: OnlineRoom[] = storedRooms ? JSON.parse(storedRooms) : [];
+      localStorage.setItem('chess_live_rooms', JSON.stringify([newRoom, ...rooms]));
+
+      // Send challenge
+      const challenge: GameChallenge = {
+        id: 'chal_' + generateId(),
+        fromId: myId,
+        fromName: playerName,
+        toId: targetUser.id,
+        roomId: roomId,
+        status: 'pending',
+      };
+
+      const storedChallenges = localStorage.getItem('chess_live_challenges');
+      const challenges: GameChallenge[] = storedChallenges ? JSON.parse(storedChallenges) : [];
+      localStorage.setItem('chess_live_challenges', JSON.stringify([challenge, ...challenges]));
+
+      setSentChallengeTo(roomId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const acceptChallenge = (challenge: GameChallenge) => {
+    try {
+      const storedChallenges = localStorage.getItem('chess_live_challenges');
+      if (storedChallenges) {
+        const challenges: GameChallenge[] = JSON.parse(storedChallenges);
+        const updated = challenges.map(c => c.id === challenge.id ? { ...c, status: 'accepted' as const } : c);
+        localStorage.setItem('chess_live_challenges', JSON.stringify(updated));
+      }
+      setIncomingChallenge(null);
+      onJoinOnlineGame(challenge.roomId, 'b'); // Guest plays black
+    } catch {
+      // ignore
+    }
+  };
+
+  const declineChallenge = (challenge: GameChallenge) => {
+    try {
+      const storedChallenges = localStorage.getItem('chess_live_challenges');
+      if (storedChallenges) {
+        const challenges: GameChallenge[] = JSON.parse(storedChallenges);
+        const updated = challenges.map(c => c.id === challenge.id ? { ...c, status: 'declined' as const } : c);
+        localStorage.setItem('chess_live_challenges', JSON.stringify(updated));
+      }
+      setIncomingChallenge(null);
     } catch {
       // ignore
     }
@@ -100,7 +231,47 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
           <div className="w-10"></div>
         </div>
 
-        {/* Room Creation / Status */}
+        {/* Incoming Challenge Popup Modal */}
+        {incomingChallenge && (
+          <div className="bg-[#1e100a] border-2 border-amber-400 rounded-xl p-4 mb-6 shadow-xl animate-bounce-short flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <Swords className="w-6 h-6 text-amber-400 animate-pulse" />
+              <div className="flex flex-col">
+                <span className="text-sm font-bold text-[#ffecb3]">Convite de Partida!</span>
+                <span className="text-xs text-[#a1887f]"><strong>{incomingChallenge.fromName}</strong> quer jogar com você.</span>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => acceptChallenge(incomingChallenge)}
+                className="flex-1 py-2 rounded-lg bg-gradient-to-r from-[#d4af37] to-[#85581a] text-[#2b1810] font-serif font-black text-xs shadow"
+              >
+                Aceitar Partida
+              </button>
+              <button
+                onClick={() => declineChallenge(incomingChallenge)}
+                className="py-2 px-4 rounded-lg bg-[#5d4037] text-[#ffecb3] font-serif text-xs"
+              >
+                Recusar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Sent Challenge Waiting state */}
+        {sentChallengeTo && (
+          <div className="bg-[#1e100a] border-2 border-[#d4af37]/60 rounded-xl p-4 mb-6 flex items-center justify-between">
+            <span className="text-xs text-[#ffecb3] animate-pulse">Aguardando o oponente aceitar o convite...</span>
+            <button
+              onClick={() => setSentChallengeTo(null)}
+              className="text-xs text-red-400 underline"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+
+        {/* Room Creation */}
         {!myRoomId ? (
           <div className="flex flex-col gap-4 mb-6">
             <button
@@ -114,7 +285,7 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
         ) : (
           <div className="bg-[#1e100a] border-2 border-[#d4af37]/60 rounded-xl p-4 mb-6 flex flex-col gap-3 shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)]">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-serif text-[#ffecb3]">Sala Criada: <strong className="text-[#ffd700]">{myRoomId}</strong></span>
+              <span className="text-sm font-serif text-[#ffecb3]">Sala: <strong className="text-[#ffd700]">{myRoomId}</strong></span>
               <span className="animate-pulse text-xs bg-amber-900/60 text-amber-300 px-2 py-0.5 rounded border border-amber-500/40">Aguardando Oponente...</span>
             </div>
             
@@ -146,60 +317,41 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
           </div>
         )}
 
-        {/* Active Online Rooms */}
-        <div className="flex flex-col gap-2 mb-6">
+        {/* Real Online Active Users List */}
+        <div className="flex flex-col gap-2">
           <h3 className="text-sm font-bold tracking-wider text-[#ffecb3] font-serif flex items-center gap-2">
             <Users className="w-4 h-4 text-[#d4af37]" />
-            <span>Salas Disponíveis na Rede</span>
+            <span>Jogadores Online Conectados (Clique para Convidar)</span>
           </h3>
           
-          <div className="max-h-40 overflow-y-auto flex flex-col gap-2 pr-1">
-            {activeRooms.length === 0 ? (
-              <p className="text-xs text-[#a1887f] text-center py-4 bg-[#1e100a] rounded-lg border border-[#8d6e63]/30">
-                Nenhuma sala ativa no momento. Crie uma sala ou convide um amigo pelo WhatsApp!
+          <div className="max-h-56 overflow-y-auto flex flex-col gap-2 pr-1">
+            {onlineUsers.length === 0 ? (
+              <p className="text-xs text-[#a1887f] text-center py-6 bg-[#1e100a] rounded-lg border border-[#8d6e63]/30">
+                Nenhum outro jogador online no momento. Abra outra aba do navegador ou compartilhe o link pelo WhatsApp!
               </p>
             ) : (
-              activeRooms.map(room => (
-                <div key={room.id} className="bg-[#1e100a] border border-[#8d6e63]/60 rounded-lg p-3 flex items-center justify-between">
-                  <div className="flex flex-col">
-                    <span className="text-sm font-bold text-[#ffecb3]">Sala de {room.hostName}</span>
-                    <span className="text-xs text-[#a1887f]">ID: {room.id} • Status: {room.status}</span>
+              onlineUsers.map(user => (
+                <div key={user.id} className="bg-[#1e100a] border border-[#8d6e63]/60 rounded-lg p-3 flex items-center justify-between hover:border-[#d4af37] transition-colors">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xl">👤</span>
+                    <div className="flex flex-col">
+                      <span className="text-sm font-bold text-[#ffecb3]">{user.name}</span>
+                      <span className="text-[10px] text-green-400 flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                        Online agora
+                      </span>
+                    </div>
                   </div>
                   <button
-                    onClick={() => onJoinOnlineGame(room.id, 'b')}
-                    className="py-1.5 px-3 rounded bg-gradient-to-r from-[#d4af37] to-[#85581a] text-[#2b1810] font-serif font-bold text-xs shadow hover:opacity-90 active:scale-95 transition-all"
+                    onClick={() => challengeUser(user)}
+                    className="py-1.5 px-3 rounded bg-gradient-to-r from-[#d4af37] to-[#85581a] text-[#2b1810] font-serif font-bold text-xs shadow hover:opacity-90 active:scale-95 transition-all flex items-center gap-1"
                   >
-                    Entrar (Pretas)
+                    <Swords className="w-3.5 h-3.5" />
+                    <span>Convidar para Jogar</span>
                   </button>
                 </div>
               ))
             )}
-          </div>
-        </div>
-
-        {/* Connected Players List */}
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-bold tracking-wider text-[#ffecb3] font-serif flex items-center gap-2">
-            <Globe className="w-4 h-4 text-[#d4af37]" />
-            <span>Jogadores Conectados Online</span>
-          </h3>
-          
-          <div className="max-h-40 overflow-y-auto flex flex-col gap-2 pr-1">
-            {connectedPlayers.map(player => (
-              <div key={player.id} className="bg-[#1e100a] border border-[#8d6e63]/60 rounded-lg p-2.5 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <span className="text-xl">{player.avatar}</span>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-bold text-[#ffecb3]">{player.name}</span>
-                    <span className="text-xs text-[#a1887f]">Rating: {player.rating}</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className={`w-2.5 h-2.5 rounded-full ${player.status === 'available' ? 'bg-green-500 shadow-[0_0_6px_#22c55e]' : 'bg-amber-500'}`}></span>
-                  <span className="text-xs text-[#bcaaa4] capitalize">{player.status === 'available' ? 'Livre' : 'Jogando'}</span>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
 
