@@ -1,5 +1,6 @@
 import React from 'react';
 import { GameMode } from '@/types/chess';
+import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { Swords, Users, Globe, Settings, Trophy, ShieldCheck } from 'lucide-react';
 
 interface MainMenuProps {
@@ -14,6 +15,11 @@ export function MainMenu({ onSelectMode, onOpenOptions, onOpenStats, onOpenOnlin
     <div className="flex flex-col items-center justify-center min-h-screen w-full bg-[#3e2723] bg-[radial-gradient(circle,_#5d4037_0%,_#271c19_100%)] p-4 select-none relative overflow-hidden">
       {/* Wood grain overlay */}
       <div className="absolute inset-0 opacity-15 pointer-events-none bg-[radial-gradient(#8d6e63_1px,transparent_1px)] [background-size:16px_16px]"></div>
+
+      {/* Top install button bar */}
+      <div className="absolute top-4 right-4 z-20">
+        <PWAInstallButton />
+      </div>
 
       {/* Container simulating mobile app frame - narrower width */}
       <div className="w-full max-w-xs sm:max-w-sm bg-[#2b1810]/95 backdrop-blur-md rounded-2xl shadow-2xl border-4 border-[#8d6e63]/40 p-5 flex flex-col items-center relative z-10">

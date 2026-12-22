@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5d4037" />
+      <stop offset="100%" stop-color="#271c19" />
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffd700" />
+      <stop offset="50%" stop-color="#d4af37" />
+      <stop offset="100%" stop-color="#85581a" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect x="64" y="64" width="384" height="384" rx="32" fill="#1e100a" stroke="#8d6e63" stroke-width="12" />
+  <g transform="translate(128, 128) scale(5.5)">
+    <path d="M25 6 L25 13 M21 9.5 L29 9.5" stroke="#ffd700" stroke-width="3" stroke-linecap="round" />
+    <path d="M18 13 C18 11 32 11 32 13 C34 17 33 22 31 25 L19 25 C17 22 16 17 18 13 Z" fill="url(#goldGrad)" stroke="#2b1810" stroke-width="1.5" />
+    <path d="M15 26 C15 25 35 25 35 27 C35 32 34 37 32 41 L18 41 C16 37 15 32 15 27 Z" fill="url(#goldGrad)" stroke="#2b1810" stroke-width="1.5" />
+    <path d="M12 42 C12 41 38 41 38 43 C38 47 37 50 35 53 L15 53 C13 50 12 47 12 43 Z" fill="url(#goldGrad)" stroke="#2b1810" stroke-width="1.5" />
+    <ellipse cx="25" cy="54" rx="15" ry="3.5" fill="url(#goldGrad)" stroke="#2b1810" stroke-width="1.5" />
+  </g>
+</svg>
