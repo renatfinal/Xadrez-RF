@@ -1,6 +1,14 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { OnlineRoom } from '@/types/chess';
-import { onlineSync } from '@/lib/online-sync';
+import React, { useState, useEffect } from 'react';
+import { 
+  updateFirestorePresence, 
+  fetchActiveUsers, 
+  createFirestoreRoom, 
+  sendFirestoreChallenge, 
+  updateChallengeStatus, 
+  subscribeFirestoreChallenges, 
+  ActiveUser, 
+  GameChallenge 
+} from '@/lib/online-sync';
 import { Globe, MessageCircle, Users, Copy, Check, ArrowLeft, Play, Swords } from 'lucide-react';
 
 interface OnlineModalProps {
@@ -9,29 +17,12 @@ interface OnlineModalProps {
   onJoinOnlineGame: (roomId: string, color: 'w' | 'b') => void;
 }
 
-interface ActiveUser {
-  id: string;
-  name: string;
-  status: 'available' | 'in_game';
-  lastSeen: number;
-}
-
-interface GameChallenge {
-  id: string;
-  fromId: string;
-  fromName: string;
-  toId: string;
-  roomId: string;
-  status: 'pending' | 'accepted' | 'declined';
-}
-
 function generateId() {
   return Math.random().toString(36).substring(2, 9);
 }
 
 export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModalProps) {
   const [copied, setCopied] = useState(false);
-  const [activeRooms, setActiveRooms] = useState<OnlineRoom[]>([]);
   const [myRoomId, setMyRoomId] = useState<string | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<ActiveUser[]>([]);
   const [incomingChallenge, setIncomingChallenge] = useState<GameChallenge | null>(null);
@@ -46,162 +37,71 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
     return id;
   }, []);
 
-  const checkChallenges = useCallback((challenges: GameChallenge[]) => {
-    const myChallenge = challenges.find(c => c.toId === myId && c.status === 'pending');
-    if (myChallenge) {
-      setIncomingChallenge(myChallenge);
-    }
-
-    if (sentChallengeTo) {
-      const mySent = challenges.find(c => c.fromId === myId && c.roomId === sentChallengeTo);
-      if (mySent && mySent.status === 'accepted') {
-        setSentChallengeTo(null);
-        onJoinOnlineGame(mySent.roomId, 'w'); // Host plays white
-      }
-    }
-  }, [myId, sentChallengeTo, onJoinOnlineGame]);
-
-  // Presence heartbeat & rooms polling with onlineSync
+  // Presence heartbeat & online users polling
   useEffect(() => {
-    const updatePresence = () => {
-      try {
-        const now = Date.now();
-        const storedUsers = localStorage.getItem('chess_live_active_users');
-        let users: ActiveUser[] = storedUsers ? JSON.parse(storedUsers) : [];
-
-        users = users.filter(u => u.id !== myId && now - u.lastSeen < 12000);
-
-        users.push({
-          id: myId,
-          name: playerName || 'Player',
-          status: 'available',
-          lastSeen: now,
-        });
-
-        localStorage.setItem('chess_live_active_users', JSON.stringify(users));
-        setOnlineUsers(users.filter(u => u.id !== myId));
-
-        const storedRooms = localStorage.getItem('chess_live_rooms');
-        if (storedRooms) {
-          const rooms: OnlineRoom[] = JSON.parse(storedRooms);
-          setActiveRooms(rooms.filter(r => r.status === 'waiting' || r.status === 'playing'));
-        }
-
-        const storedChallenges = localStorage.getItem('chess_live_challenges');
-        if (storedChallenges) {
-          checkChallenges(JSON.parse(storedChallenges));
-        }
-      } catch {
-        // ignore
-      }
+    const pulse = async () => {
+      await updateFirestorePresence(myId, playerName || 'Player');
+      const users = await fetchActiveUsers(myId);
+      setOnlineUsers(users);
     };
 
-    updatePresence();
-    const interval = setInterval(updatePresence, 1000);
+    pulse();
+    const interval = setInterval(pulse, 3000);
+    return () => clearInterval(interval);
+  }, [myId, playerName]);
 
-    const unsubscribe = onlineSync.subscribe('challenges_update', (payload: unknown) => {
-      if (Array.isArray(payload)) {
-        checkChallenges(payload as GameChallenge[]);
+  // Subscribe to challenges
+  useEffect(() => {
+    const unsubscribe = subscribeFirestoreChallenges(myId, (challenges) => {
+      const pending = challenges.find(c => c.toId === myId && c.status === 'pending');
+      if (pending) {
+        setIncomingChallenge(pending);
+      }
+
+      if (sentChallengeTo) {
+        const mySent = challenges.find(c => c.fromId === myId && c.roomId === sentChallengeTo);
+        if (mySent && mySent.status === 'accepted') {
+          setSentChallengeTo(null);
+          onJoinOnlineGame(mySent.roomId, 'w'); // Host plays white
+        }
       }
     });
 
-    return () => {
-      clearInterval(interval);
-      unsubscribe();
-    };
-  }, [myId, playerName, checkChallenges]);
+    return () => unsubscribe();
+  }, [myId, sentChallengeTo, onJoinOnlineGame]);
 
-  const createRoom = () => {
+  const createRoom = async () => {
     const roomId = generateId().toUpperCase();
-    const newRoom: OnlineRoom = {
-      id: roomId,
-      hostName: playerName,
-      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-      turn: 'w',
-      status: 'waiting',
-      lastUpdated: 1,
-    };
-
-    try {
-      const stored = localStorage.getItem('chess_live_rooms');
-      const rooms: OnlineRoom[] = stored ? JSON.parse(stored) : [];
-      const updated = [newRoom, ...rooms.filter(r => r.id !== roomId)];
-      localStorage.setItem('chess_live_rooms', JSON.stringify(updated));
-      setMyRoomId(roomId);
-      setActiveRooms(updated);
-    } catch {
-      // ignore
-    }
+    await createFirestoreRoom(roomId, playerName);
+    setMyRoomId(roomId);
   };
 
-  const challengeUser = (targetUser: ActiveUser) => {
+  const challengeUser = async (targetUser: ActiveUser) => {
     const roomId = 'room_' + generateId().toUpperCase();
-    
-    const newRoom: OnlineRoom = {
-      id: roomId,
-      hostName: playerName,
-      guestName: targetUser.name,
-      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-      turn: 'w',
-      status: 'waiting',
-      lastUpdated: 1,
+    await createFirestoreRoom(roomId, playerName, targetUser.name);
+
+    const challenge: GameChallenge = {
+      id: 'chal_' + generateId(),
+      fromId: myId,
+      fromName: playerName,
+      toId: targetUser.id,
+      roomId: roomId,
+      status: 'pending',
     };
 
-    try {
-      const storedRooms = localStorage.getItem('chess_live_rooms');
-      const rooms: OnlineRoom[] = storedRooms ? JSON.parse(storedRooms) : [];
-      localStorage.setItem('chess_live_rooms', JSON.stringify([newRoom, ...rooms]));
-
-      const challenge: GameChallenge = {
-        id: 'chal_' + generateId(),
-        fromId: myId,
-        fromName: playerName,
-        toId: targetUser.id,
-        roomId: roomId,
-        status: 'pending',
-      };
-
-      const storedChallenges = localStorage.getItem('chess_live_challenges');
-      const challenges: GameChallenge[] = storedChallenges ? JSON.parse(storedChallenges) : [];
-      const updatedChallenges = [challenge, ...challenges];
-      localStorage.setItem('chess_live_challenges', JSON.stringify(updatedChallenges));
-      onlineSync.publish('challenges_update', updatedChallenges);
-
-      setSentChallengeTo(roomId);
-    } catch {
-      // ignore
-    }
+    await sendFirestoreChallenge(challenge);
+    setSentChallengeTo(roomId);
   };
 
-  const acceptChallenge = (challenge: GameChallenge) => {
-    try {
-      const storedChallenges = localStorage.getItem('chess_live_challenges');
-      if (storedChallenges) {
-        const challenges: GameChallenge[] = JSON.parse(storedChallenges);
-        const updated = challenges.map(c => c.id === challenge.id ? { ...c, status: 'accepted' as const } : c);
-        localStorage.setItem('chess_live_challenges', JSON.stringify(updated));
-        onlineSync.publish('challenges_update', updated);
-      }
-      setIncomingChallenge(null);
-      onJoinOnlineGame(challenge.roomId, 'b'); // Guest plays black
-    } catch {
-      // ignore
-    }
+  const acceptChallenge = async (challenge: GameChallenge) => {
+    await updateChallengeStatus(challenge.id, 'accepted');
+    setIncomingChallenge(null);
+    onJoinOnlineGame(challenge.roomId, 'b'); // Guest plays black
   };
 
-  const declineChallenge = (challenge: GameChallenge) => {
-    try {
-      const storedChallenges = localStorage.getItem('chess_live_challenges');
-      if (storedChallenges) {
-        const challenges: GameChallenge[] = JSON.parse(storedChallenges);
-        const updated = challenges.map(c => c.id === challenge.id ? { ...c, status: 'declined' as const } : c);
-        localStorage.setItem('chess_live_challenges', JSON.stringify(updated));
-        onlineSync.publish('challenges_update', updated);
-      }
-      setIncomingChallenge(null);
-    } catch {
-      // ignore
-    }
+  const declineChallenge = async (challenge: GameChallenge) => {
+    await updateChallengeStatus(challenge.id, 'declined');
+    setIncomingChallenge(null);
   };
 
   const getInviteLink = (roomId: string) => {
@@ -338,7 +238,7 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
           <div className="max-h-56 overflow-y-auto flex flex-col gap-2 pr-1">
             {onlineUsers.length === 0 ? (
               <p className="text-xs text-[#a1887f] text-center py-6 bg-[#1e100a] rounded-lg border border-[#8d6e63]/30">
-                Nenhum outro jogador online no momento. Abra outra aba do navegador ou compartilhe o link pelo WhatsApp!
+                Nenhum outro jogador online no momento. Compartilhe o link do app para convidar um amigo!
               </p>
             ) : (
               onlineUsers.map(user => (

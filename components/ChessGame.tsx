@@ -5,6 +5,7 @@ import { getAIMove } from '@/lib/chess-ai';
 import { soundManager } from '@/lib/sound';
 import { ChessPiece } from '@/components/ChessPiece';
 import { WhatsAppChat } from '@/components/WhatsAppChat';
+import { subscribeFirestoreRoom, updateFirestoreRoomFen } from '@/lib/online-sync';
 import confetti from 'canvas-confetti';
 import { Undo2, Lightbulb, Volume2, VolumeX, Award, Clock } from 'lucide-react';
 
@@ -155,26 +156,17 @@ export function ChessGame({
     }
   }, [game, mode, options.level, soundOn, handleGameOver, gameOverMessage]);
 
-  // Online game sync
+  // Firestore real-time online game sync
   useEffect(() => {
     if (mode === 'online' && roomId) {
-      const interval = setInterval(() => {
-        try {
-          const stored = localStorage.getItem('chess_live_rooms');
-          if (stored) {
-            const rooms = JSON.parse(stored);
-            const currentRoom = rooms.find((r: { id: string }) => r.id === roomId);
-            if (currentRoom && currentRoom.fen !== game.fen()) {
-              const newGame = new Chess(currentRoom.fen);
-              setGame(newGame);
-              soundManager.playMove(soundOn);
-            }
-          }
-        } catch {
-          // ignore
+      const unsubscribe = subscribeFirestoreRoom(roomId, (room) => {
+        if (room && room.fen !== game.fen()) {
+          const newGame = new Chess(room.fen);
+          setGame(newGame);
+          soundManager.playMove(soundOn);
         }
-      }, 1500);
-      return () => clearInterval(interval);
+      });
+      return () => unsubscribe();
     }
   }, [mode, roomId, game, soundOn]);
 
@@ -218,16 +210,7 @@ export function ChessGame({
           setMoveCount(prev => prev + 1);
 
           if (mode === 'online' && roomId) {
-            try {
-              const stored = localStorage.getItem('chess_live_rooms');
-              if (stored) {
-                const rooms = JSON.parse(stored);
-                const updatedRooms = rooms.map((r: { id: string }) => r.id === roomId ? { ...r, fen: updatedGame.fen(), turn: updatedGame.turn(), lastUpdated: Date.now() } : r);
-                localStorage.setItem('chess_live_rooms', JSON.stringify(updatedRooms));
-              }
-            } catch {
-              // ignore
-            }
+            updateFirestoreRoomFen(roomId, updatedGame.fen(), updatedGame.turn());
           }
 
           if (updatedGame.isGameOver()) {

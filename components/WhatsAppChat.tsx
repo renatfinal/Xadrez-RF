@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MessageCircle, Send, X, CheckCheck, Phone, Video, Shield } from 'lucide-react';
-import { onlineSync } from '@/lib/online-sync';
+import { sendFirestoreChatMessage, subscribeFirestoreChat } from '@/lib/online-sync';
 
 interface ChatMessage {
   id: string;
@@ -17,113 +17,60 @@ interface WhatsAppChatProps {
 }
 
 export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: WhatsAppChatProps) {
-  const storageKey = `chess_chat_${roomId || 'local'}`;
-
   const [isOpen, setIsOpen] = useState(false);
-  const [chatStatus, setChatStatus] = useState<'idle' | 'invited_sent' | 'pending_accept' | 'active'>(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      try {
-        const stored = localStorage.getItem(storageKey);
-        if (stored) {
-          const data = JSON.parse(stored);
-          if (data.status) return data.status;
-        }
-      } catch {
-        // ignore
-      }
-    }
-    return 'idle';
-  });
-
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      try {
-        const stored = localStorage.getItem(storageKey);
-        if (stored) {
-          const data = JSON.parse(stored);
-          if (data.messages) return data.messages;
-        }
-      } catch {
-        // ignore
-      }
-    }
-    return [];
-  });
-
+  const [chatStatus, setChatStatus] = useState<'idle' | 'invited_sent' | 'pending_accept' | 'active'>('idle');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Sync messages via BroadcastChannel & polling
+  // Subscribe to Firestore Chat
   useEffect(() => {
     if (!roomId) return;
 
-    const unsubscribe = onlineSync.subscribe(`chat_${roomId}`, (payload: unknown) => {
-      const data = payload as { status?: typeof chatStatus; messages?: ChatMessage[] };
-      if (data.status) setChatStatus(data.status);
-      if (data.messages) setMessages(data.messages);
+    const unsubscribe = subscribeFirestoreChat(roomId, (cloudMessages) => {
+      if (Array.isArray(cloudMessages)) {
+        setMessages(cloudMessages as ChatMessage[]);
+        if (cloudMessages.length > 0 && chatStatus === 'idle') {
+          setChatStatus('active');
+        }
+      }
     });
 
-    const interval = setInterval(() => {
-      try {
-        const stored = localStorage.getItem(storageKey);
-        if (stored) {
-          const data = JSON.parse(stored);
-          if (data.messages && data.messages.length !== messages.length) {
-            setMessages(data.messages);
-          }
-          if (data.status && data.status !== chatStatus) {
-            setChatStatus(data.status);
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }, 1000);
+    return () => unsubscribe();
+  }, [roomId, chatStatus]);
 
-    return () => {
-      unsubscribe();
-      clearInterval(interval);
-    };
-  }, [roomId, storageKey, messages.length, chatStatus]);
-
-  const updateChatState = (newStatus: typeof chatStatus, newMsgs?: ChatMessage[]) => {
+  const updateChatState = async (newStatus: typeof chatStatus, newMsgs?: ChatMessage[]) => {
     const updatedMsgs = newMsgs || messages;
     setChatStatus(newStatus);
     if (newMsgs) setMessages(newMsgs);
 
-    try {
-      const payload = { status: newStatus, messages: updatedMsgs };
-      localStorage.setItem(storageKey, JSON.stringify(payload));
-      onlineSync.publish(`chat_${roomId}`, payload);
-    } catch {
-      // ignore
+    if (roomId) {
+      await sendFirestoreChatMessage(roomId, updatedMsgs);
     }
   };
 
   const sendInvite = () => {
-    updateChatState('invited_sent', [{
+    const inviteMsg: ChatMessage = {
       id: Date.now().toString(),
       sender: 'System',
       text: `${playerName} convidou você para conversar no chat.`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    }]);
+    };
+    updateChatState('invited_sent', [...messages, inviteMsg]);
   };
 
   const acceptInvite = () => {
-    const updated = [
-      ...messages,
-      {
-        id: Date.now().toString(),
-        sender: 'System',
-        text: 'Chat aceito! Vocês já podem conversar.',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      }
-    ];
-    updateChatState('active', updated);
+    const acceptMsg: ChatMessage = {
+      id: Date.now().toString(),
+      sender: 'System',
+      text: 'Chat aceito! Vocês já podem conversar.',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+    updateChatState('active', [...messages, acceptMsg]);
     setIsOpen(true);
   };
 
-  const sendMessage = (e: React.FormEvent) => {
+  const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim()) return;
 
@@ -136,7 +83,7 @@ export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: Whats
 
     const updated = [...messages, newMsg];
     setInputText('');
-    updateChatState('active', updated);
+    await updateChatState('active', updated);
   };
 
   useEffect(() => {
@@ -228,7 +175,7 @@ export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: Whats
           <div className="flex-1 p-4 overflow-y-auto flex flex-col gap-2.5 bg-[#0b141a] bg-[radial-gradient(#1f2c34_1px,transparent_1px)] [background-size:20px_20px]">
             <div className="self-center bg-[#182229] text-[#8696a0] text-[10px] px-3 py-1 rounded-lg my-2 flex items-center gap-1 shadow">
               <Shield className="w-3 h-3 text-[#00a884]" />
-              <span>Mensagens sincronizadas em tempo real</span>
+              <span>Mensagens sincronizadas em nuvem (Firestore)</span>
             </div>
 
             {messages.map(msg => {
