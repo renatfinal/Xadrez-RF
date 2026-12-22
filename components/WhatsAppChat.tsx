@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MessageCircle, Send, X, CheckCheck, Phone, Video, Shield } from 'lucide-react';
+import { onlineSync } from '@/lib/online-sync';
 
 interface ChatMessage {
   id: string;
@@ -16,44 +17,84 @@ interface WhatsAppChatProps {
 }
 
 export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: WhatsAppChatProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [chatStatus, setChatStatus] = useState<'idle' | 'invited_sent' | 'pending_accept' | 'active'>('idle');
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [inputText, setInputText] = useState('');
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-
   const storageKey = `chess_chat_${roomId || 'local'}`;
 
-  // Poll chat state and messages from localStorage
-  useEffect(() => {
-    if (!roomId) return;
-
-    const pollChat = () => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [chatStatus, setChatStatus] = useState<'idle' | 'invited_sent' | 'pending_accept' | 'active'>(() => {
+    if (typeof window !== 'undefined' && roomId) {
       try {
         const stored = localStorage.getItem(storageKey);
         if (stored) {
           const data = JSON.parse(stored);
-          if (data.status) setChatStatus(data.status);
-          if (data.messages) setMessages(data.messages);
+          if (data.status) return data.status;
         }
       } catch {
         // ignore
       }
-    };
+    }
+    return 'idle';
+  });
 
-    pollChat();
-    const interval = setInterval(pollChat, 1000);
-    return () => clearInterval(interval);
-  }, [roomId, storageKey]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      try {
+        const stored = localStorage.getItem(storageKey);
+        if (stored) {
+          const data = JSON.parse(stored);
+          if (data.messages) return data.messages;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  });
+
+  const [inputText, setInputText] = useState('');
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Sync messages via BroadcastChannel & polling
+  useEffect(() => {
+    if (!roomId) return;
+
+    const unsubscribe = onlineSync.subscribe(`chat_${roomId}`, (payload: unknown) => {
+      const data = payload as { status?: typeof chatStatus; messages?: ChatMessage[] };
+      if (data.status) setChatStatus(data.status);
+      if (data.messages) setMessages(data.messages);
+    });
+
+    const interval = setInterval(() => {
+      try {
+        const stored = localStorage.getItem(storageKey);
+        if (stored) {
+          const data = JSON.parse(stored);
+          if (data.messages && data.messages.length !== messages.length) {
+            setMessages(data.messages);
+          }
+          if (data.status && data.status !== chatStatus) {
+            setChatStatus(data.status);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 1000);
+
+    return () => {
+      unsubscribe();
+      clearInterval(interval);
+    };
+  }, [roomId, storageKey, messages.length, chatStatus]);
 
   const updateChatState = (newStatus: typeof chatStatus, newMsgs?: ChatMessage[]) => {
+    const updatedMsgs = newMsgs || messages;
     setChatStatus(newStatus);
     if (newMsgs) setMessages(newMsgs);
+
     try {
-      localStorage.setItem(storageKey, JSON.stringify({
-        status: newStatus,
-        messages: newMsgs || messages,
-      }));
+      const payload = { status: newStatus, messages: updatedMsgs };
+      localStorage.setItem(storageKey, JSON.stringify(payload));
+      onlineSync.publish(`chat_${roomId}`, payload);
     } catch {
       // ignore
     }
@@ -87,7 +128,7 @@ export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: Whats
     if (!inputText.trim()) return;
 
     const newMsg: ChatMessage = {
-      id: Date.now().toString(),
+      id: Date.now().toString() + Math.random(),
       sender: playerName,
       text: inputText.trim(),
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -100,7 +141,7 @@ export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: Whats
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, isOpen]);
 
   return (
     <>
@@ -126,7 +167,7 @@ export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: Whats
           )}
 
           {chatStatus === 'invited_sent' && !isHost && (
-            <div className="bg-[#1f2c34] text-[#e9edef] p-4 rounded-2xl shadow-2xl border border-[#2a3942] flex flex-col gap-3 w-72">
+            <div className="bg-[#1f2c34] text-[#e9edef] p-4 rounded-2xl shadow-2xl border border-[#2a3942] flex flex-col gap-3 w-72 animate-bounce-short">
               <div className="flex items-center gap-2">
                 <MessageCircle className="w-5 h-5 text-[#25d366]" />
                 <span className="text-xs font-bold">{opponentName} convidou você para o Chat!</span>
@@ -154,7 +195,7 @@ export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: Whats
               className="bg-[#25d366] hover:bg-[#20ba5a] text-white p-3.5 rounded-full shadow-2xl flex items-center gap-2 border-2 border-white/20 relative transition-all transform hover:scale-105"
             >
               <MessageCircle className="w-6 h-6" />
-              <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-[10px] flex items-center justify-center font-bold">1</span>
+              <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-[10px] flex items-center justify-center font-bold">!</span>
             </button>
           )}
         </div>
@@ -183,11 +224,11 @@ export function WhatsAppChat({ roomId, playerName, opponentName, isHost }: Whats
             </div>
           </div>
 
-          {/* Chat Messages Body (WhatsApp background wallpaper pattern) */}
+          {/* Chat Messages Body */}
           <div className="flex-1 p-4 overflow-y-auto flex flex-col gap-2.5 bg-[#0b141a] bg-[radial-gradient(#1f2c34_1px,transparent_1px)] [background-size:20px_20px]">
             <div className="self-center bg-[#182229] text-[#8696a0] text-[10px] px-3 py-1 rounded-lg my-2 flex items-center gap-1 shadow">
               <Shield className="w-3 h-3 text-[#00a884]" />
-              <span>As mensagens são sincronizadas em tempo real</span>
+              <span>Mensagens sincronizadas em tempo real</span>
             </div>
 
             {messages.map(msg => {

@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { OnlineRoom } from '@/types/chess';
+import { onlineSync } from '@/lib/online-sync';
 import { Globe, MessageCircle, Users, Copy, Check, ArrowLeft, Play, Swords } from 'lucide-react';
 
 interface OnlineModalProps {
@@ -45,7 +46,22 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
     return id;
   }, []);
 
-  // Presence heartbeat & rooms polling
+  const checkChallenges = useCallback((challenges: GameChallenge[]) => {
+    const myChallenge = challenges.find(c => c.toId === myId && c.status === 'pending');
+    if (myChallenge) {
+      setIncomingChallenge(myChallenge);
+    }
+
+    if (sentChallengeTo) {
+      const mySent = challenges.find(c => c.fromId === myId && c.roomId === sentChallengeTo);
+      if (mySent && mySent.status === 'accepted') {
+        setSentChallengeTo(null);
+        onJoinOnlineGame(mySent.roomId, 'w'); // Host plays white
+      }
+    }
+  }, [myId, sentChallengeTo, onJoinOnlineGame]);
+
+  // Presence heartbeat & rooms polling with onlineSync
   useEffect(() => {
     const updatePresence = () => {
       try {
@@ -53,10 +69,8 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
         const storedUsers = localStorage.getItem('chess_live_active_users');
         let users: ActiveUser[] = storedUsers ? JSON.parse(storedUsers) : [];
 
-        // Remove stale users (> 10 seconds inactive)
-        users = users.filter(u => u.id !== myId && now - u.lastSeen < 10000);
+        users = users.filter(u => u.id !== myId && now - u.lastSeen < 12000);
 
-        // Add/Update me
         users.push({
           id: myId,
           name: playerName || 'Player',
@@ -67,30 +81,15 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
         localStorage.setItem('chess_live_active_users', JSON.stringify(users));
         setOnlineUsers(users.filter(u => u.id !== myId));
 
-        // Poll rooms
         const storedRooms = localStorage.getItem('chess_live_rooms');
         if (storedRooms) {
           const rooms: OnlineRoom[] = JSON.parse(storedRooms);
           setActiveRooms(rooms.filter(r => r.status === 'waiting' || r.status === 'playing'));
         }
 
-        // Poll challenges sent to me
         const storedChallenges = localStorage.getItem('chess_live_challenges');
         if (storedChallenges) {
-          const challenges: GameChallenge[] = JSON.parse(storedChallenges);
-          const myChallenge = challenges.find(c => c.toId === myId && c.status === 'pending');
-          if (myChallenge) {
-            setIncomingChallenge(myChallenge);
-          }
-
-          // Check if my sent challenge was accepted
-          if (sentChallengeTo) {
-            const mySent = challenges.find(c => c.fromId === myId && c.roomId === sentChallengeTo);
-            if (mySent && mySent.status === 'accepted') {
-              setSentChallengeTo(null);
-              onJoinOnlineGame(mySent.roomId, 'w'); // Host plays white
-            }
-          }
+          checkChallenges(JSON.parse(storedChallenges));
         }
       } catch {
         // ignore
@@ -98,9 +97,19 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
     };
 
     updatePresence();
-    const interval = setInterval(updatePresence, 1500);
-    return () => clearInterval(interval);
-  }, [myId, playerName, sentChallengeTo, onJoinOnlineGame]);
+    const interval = setInterval(updatePresence, 1000);
+
+    const unsubscribe = onlineSync.subscribe('challenges_update', (payload: unknown) => {
+      if (Array.isArray(payload)) {
+        checkChallenges(payload as GameChallenge[]);
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      unsubscribe();
+    };
+  }, [myId, playerName, checkChallenges]);
 
   const createRoom = () => {
     const roomId = generateId().toUpperCase();
@@ -128,7 +137,6 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
   const challengeUser = (targetUser: ActiveUser) => {
     const roomId = 'room_' + generateId().toUpperCase();
     
-    // Create room
     const newRoom: OnlineRoom = {
       id: roomId,
       hostName: playerName,
@@ -144,7 +152,6 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
       const rooms: OnlineRoom[] = storedRooms ? JSON.parse(storedRooms) : [];
       localStorage.setItem('chess_live_rooms', JSON.stringify([newRoom, ...rooms]));
 
-      // Send challenge
       const challenge: GameChallenge = {
         id: 'chal_' + generateId(),
         fromId: myId,
@@ -156,7 +163,9 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
 
       const storedChallenges = localStorage.getItem('chess_live_challenges');
       const challenges: GameChallenge[] = storedChallenges ? JSON.parse(storedChallenges) : [];
-      localStorage.setItem('chess_live_challenges', JSON.stringify([challenge, ...challenges]));
+      const updatedChallenges = [challenge, ...challenges];
+      localStorage.setItem('chess_live_challenges', JSON.stringify(updatedChallenges));
+      onlineSync.publish('challenges_update', updatedChallenges);
 
       setSentChallengeTo(roomId);
     } catch {
@@ -171,6 +180,7 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
         const challenges: GameChallenge[] = JSON.parse(storedChallenges);
         const updated = challenges.map(c => c.id === challenge.id ? { ...c, status: 'accepted' as const } : c);
         localStorage.setItem('chess_live_challenges', JSON.stringify(updated));
+        onlineSync.publish('challenges_update', updated);
       }
       setIncomingChallenge(null);
       onJoinOnlineGame(challenge.roomId, 'b'); // Guest plays black
@@ -186,6 +196,7 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
         const challenges: GameChallenge[] = JSON.parse(storedChallenges);
         const updated = challenges.map(c => c.id === challenge.id ? { ...c, status: 'declined' as const } : c);
         localStorage.setItem('chess_live_challenges', JSON.stringify(updated));
+        onlineSync.publish('challenges_update', updated);
       }
       setIncomingChallenge(null);
     } catch {
