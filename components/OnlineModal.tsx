@@ -28,13 +28,18 @@ export function OnlineModal({ playerName, onBack, onJoinOnlineGame }: OnlineModa
   const [incomingChallenge, setIncomingChallenge] = useState<GameChallenge | null>(null);
   const [sentChallengeTo, setSentChallengeTo] = useState<string | null>(null);
 
-  const myId = React.useMemo(() => {
-    let id = localStorage.getItem('chess_live_my_id');
-    if (!id) {
-      id = 'user_' + generateId();
-      localStorage.setItem('chess_live_my_id', id);
+  const [myId, setMyId] = useState<string>('');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      let id = localStorage.getItem('chess_live_my_id');
+      if (!id) {
+        id = 'user_' + generateId();
+        localStorage.setItem('chess_live_my_id', id);
+      }
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMyId(id);
     }
-    return id;
   }, []);
 
   // Presence heartbeat & online users polling

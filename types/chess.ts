@@ -6,12 +6,18 @@ export type PieceStyle = 'realistic_3d' | 'copper' | 'gunmetal';
 
 export type TimeControl = '3min' | '5min' | '10min' | 'unlimited';
 
+export type BoardAngle = 'top_down' | 'perspective_3d';
+
+export type Language = 'pt' | 'en' | 'es';
+
 export interface GameOptions {
   playerName: string;
   opponentName: string;
   level: AIDifficulty;
   pieceStyle: PieceStyle;
   timeControl: TimeControl;
+  boardAngle: BoardAngle;
+  language: Language;
   soundEnabled: boolean;
 }
 

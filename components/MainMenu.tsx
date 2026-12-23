@@ -1,23 +1,55 @@
 import React from 'react';
-import { GameMode } from '@/types/chess';
+import { GameMode, Language } from '@/types/chess';
+import { translations } from '@/lib/i18n';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { Swords, Users, Globe, Settings, Trophy, ShieldCheck } from 'lucide-react';
 
 interface MainMenuProps {
+  language: Language;
+  onSelectLanguage: (lang: Language) => void;
   onSelectMode: (mode: GameMode) => void;
   onOpenOptions: () => void;
   onOpenStats: () => void;
   onOpenOnline: () => void;
 }
 
-export function MainMenu({ onSelectMode, onOpenOptions, onOpenStats, onOpenOnline }: MainMenuProps) {
+export function MainMenu({
+  language,
+  onSelectLanguage,
+  onSelectMode,
+  onOpenOptions,
+  onOpenStats,
+  onOpenOnline,
+}: MainMenuProps) {
+  const t = translations[language] || translations.pt;
+  const languages: { label: string; value: Language }[] = [
+    { label: 'PT', value: 'pt' },
+    { label: 'EN', value: 'en' },
+    { label: 'ES', value: 'es' },
+  ];
+
   return (
     <div className="flex flex-col items-center justify-center min-h-screen w-full bg-[#3e2723] bg-[radial-gradient(circle,_#5d4037_0%,_#271c19_100%)] p-4 select-none relative overflow-hidden">
       {/* Wood grain overlay */}
       <div className="absolute inset-0 opacity-15 pointer-events-none bg-[radial-gradient(#8d6e63_1px,transparent_1px)] [background-size:16px_16px]"></div>
 
-      {/* Top install button bar */}
-      <div className="absolute top-4 right-4 z-20">
+      {/* Top Bar: Language Selector & PWA Install Button */}
+      <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+        <div className="flex bg-[#2b1810] border border-[#d4af37]/60 rounded-lg p-1 shadow">
+          {languages.map(lang => (
+            <button
+              key={lang.value}
+              onClick={() => onSelectLanguage(lang.value)}
+              className={`px-2 py-1 rounded text-xs font-bold transition-all ${
+                language === lang.value
+                  ? 'bg-gradient-to-r from-[#d4af37] to-[#85581a] text-[#2b1810]'
+                  : 'text-[#ffecb3] hover:text-[#ffd700]'
+              }`}
+            >
+              {lang.label}
+            </button>
+          ))}
+        </div>
         <PWAInstallButton />
       </div>
 
@@ -47,7 +79,7 @@ export function MainMenu({ onSelectMode, onOpenOptions, onOpenStats, onOpenOnlin
                 <Swords className="w-4 h-4" />
               </div>
               <span className="text-base font-bold tracking-wider text-[#ffecb3] font-serif drop-shadow">
-                ONE PLAYER
+                {t.onePlayer}
               </span>
             </div>
             <span className="text-[#d4af37] text-base font-bold group-hover:translate-x-1 transition-transform">▶</span>
@@ -63,7 +95,7 @@ export function MainMenu({ onSelectMode, onOpenOptions, onOpenStats, onOpenOnlin
                 <Users className="w-4 h-4" />
               </div>
               <span className="text-base font-bold tracking-wider text-[#ffecb3] font-serif drop-shadow">
-                TWO PLAYER
+                {t.twoPlayer}
               </span>
             </div>
             <span className="text-[#d4af37] text-base font-bold group-hover:translate-x-1 transition-transform">▶</span>
@@ -80,9 +112,9 @@ export function MainMenu({ onSelectMode, onOpenOptions, onOpenStats, onOpenOnlin
               </div>
               <div className="flex flex-col text-left">
                 <span className="text-base font-bold tracking-wider text-[#ffecb3] font-serif drop-shadow">
-                  PLAY ONLINE
+                  {t.playOnline}
                 </span>
-                <span className="text-[10px] text-[#a1887f]">WhatsApp Invite & Players</span>
+                <span className="text-[10px] text-[#a1887f]">WhatsApp & Cloud Sync</span>
               </div>
             </div>
             <span className="text-[#d4af37] text-base font-bold group-hover:translate-x-1 transition-transform">▶</span>
@@ -98,7 +130,7 @@ export function MainMenu({ onSelectMode, onOpenOptions, onOpenStats, onOpenOnlin
                 <Settings className="w-4 h-4" />
               </div>
               <span className="text-base font-bold tracking-wider text-[#ffecb3] font-serif drop-shadow">
-                OPTIONS
+                {t.options}
               </span>
             </div>
             <span className="text-[#d4af37] text-base font-bold group-hover:translate-x-1 transition-transform">▶</span>
@@ -114,7 +146,7 @@ export function MainMenu({ onSelectMode, onOpenOptions, onOpenStats, onOpenOnlin
                 <Trophy className="w-4 h-4" />
               </div>
               <span className="text-base font-bold tracking-wider text-[#ffecb3] font-serif drop-shadow">
-                STATISTICS
+                {t.statistics}
               </span>
             </div>
             <span className="text-[#d4af37] text-base font-bold group-hover:translate-x-1 transition-transform">▶</span>

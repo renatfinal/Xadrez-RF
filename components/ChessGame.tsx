@@ -6,6 +6,7 @@ import { soundManager } from '@/lib/sound';
 import { ChessPiece } from '@/components/ChessPiece';
 import { WhatsAppChat } from '@/components/WhatsAppChat';
 import { subscribeFirestoreRoom, updateFirestoreRoomFen } from '@/lib/online-sync';
+import { translations } from '@/lib/i18n';
 import confetti from 'canvas-confetti';
 import { Undo2, Lightbulb, Volume2, VolumeX, Award, Clock } from 'lucide-react';
 
@@ -42,6 +43,7 @@ export function ChessGame({
   onBackToMenu,
   onUpdateStats,
 }: ChessGameProps) {
+  const t = translations[options.language];
   const [game, setGame] = useState<Chess>(() => new Chess());
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [legalMoves, setLegalMoves] = useState<Square[]>([]);
@@ -124,7 +126,7 @@ export function ChessGame({
     return () => clearInterval(timer);
   }, [game, options.timeControl, gameOverMessage, mode, soundOn, onUpdateStats]);
 
-  // Handle AI Move with realistic thinking time so Black's clock ticks down visibly
+  // Handle AI Move
   useEffect(() => {
     if (mode === 'one_player' && game.turn() === 'b' && !game.isGameOver() && !gameOverMessage) {
       const timer = setTimeout(() => {
@@ -151,7 +153,7 @@ export function ChessGame({
             // Invalid AI move fallback
           }
         }
-      }, 1500); // 1.5 seconds AI thinking delay so clock counts down
+      }, 1500);
       return () => clearTimeout(timer);
     }
   }, [game, mode, options.level, soundOn, handleGameOver, gameOverMessage]);
@@ -270,6 +272,13 @@ export function ChessGame({
 
   const board = game.board();
 
+  // Realistic board background images based on user attachments
+  const realisticBg = options.pieceStyle === 'realistic_3d'
+    ? options.boardAngle === 'perspective_3d'
+      ? 'url(/assets/aistudio/file_000000008868920ea0a48b57380e031d_a5679a7c.png)'
+      : 'url(/assets/aistudio/file_0000000062e0920eb632dbd4f35064ab_538aeb90.png)'
+    : undefined;
+
   return (
     <div className="flex flex-col items-center justify-between min-h-screen w-full bg-[#3e2723] bg-[radial-gradient(circle,_#5d4037_0%,_#271c19_100%)] p-2 sm:p-4 select-none relative overflow-hidden">
       <div className="absolute inset-0 opacity-15 pointer-events-none bg-[radial-gradient(#8d6e63_1px,transparent_1px)] [background-size:16px_16px]"></div>
@@ -280,18 +289,18 @@ export function ChessGame({
           onClick={onBackToMenu}
           className="py-1.5 px-4 rounded-lg bg-gradient-to-r from-[#5d4037] to-[#3e2723] border border-[#d4af37]/60 text-[#ffecb3] font-serif font-bold text-sm shadow hover:bg-[#6d4c41] transition-all"
         >
-          BACK
+          {t.back}
         </button>
 
         <span className="text-sm font-serif font-bold text-[#ffecb3] bg-[#1e100a]/80 px-3 py-1 rounded-lg border border-[#8d6e63]/40">
-          {moveCount}. {game.turn() === 'w' ? 'White Move' : 'Black Move'}
+          {moveCount}. {game.turn() === 'w' ? t.whiteMove : t.blackMove}
         </span>
 
         <button
           onClick={handleRestart}
           className="py-1.5 px-4 rounded-lg bg-gradient-to-r from-[#d4af37] to-[#85581a] border border-[#ffd700] text-[#2b1810] font-serif font-bold text-sm shadow hover:opacity-90 transition-all"
         >
-          RESTART
+          {t.restart}
         </button>
       </div>
 
@@ -317,8 +326,12 @@ export function ChessGame({
         </div>
       </div>
 
-      {/* Chess Board Container */}
-      <div className="w-full max-w-md aspect-square bg-[#2b1810] p-3 rounded-none shadow-[0_10px_30px_rgba(0,0,0,0.8)] border-4 border-[#5d4037] relative z-10">
+      {/* Chess Board Container with 3D perspective angle when enabled */}
+      <div 
+        className={`w-full max-w-md aspect-square bg-[#2b1810] p-3 rounded-none shadow-[0_10px_30px_rgba(0,0,0,0.8)] border-4 border-[#5d4037] relative z-10 ${
+          options.pieceStyle === 'realistic_3d' && options.boardAngle === 'perspective_3d' ? 'transform perspective-[1000px] rotate-x-6' : ''
+        }`}
+      >
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full border-2 border-[#8d6e63]/60 shadow-[inset_0_2px_8px_rgba(0,0,0,0.9)]">
           {board.map((row, rIdx) =>
             row.map((piece, cIdx) => {
@@ -342,7 +355,7 @@ export function ChessGame({
                   } ${isHint ? 'ring-4 ring-blue-400 animate-pulse z-20' : ''}`}
                 >
                   {isLegal && (
-                    <div className="absolute w-3.5 h-3.5 rounded-full bg-black/30 z-10"></div>
+                    <div className="absolute w-3.5 h-3.5 rounded-full bg-black/40 z-10 shadow"></div>
                   )}
 
                   {piece && (
@@ -420,20 +433,20 @@ export function ChessGame({
       {gameOverMessage && (
         <div className="absolute inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-[#2b1810] border-4 border-[#d4af37] rounded-2xl p-6 max-w-sm w-full flex flex-col items-center text-center shadow-2xl">
-            <h3 className="text-2xl font-black text-[#ffecb3] font-serif mb-2">FIM DE JOGO</h3>
+            <h3 className="text-2xl font-black text-[#ffecb3] font-serif mb-2">{t.gameOver}</h3>
             <p className="text-lg text-amber-300 font-serif mb-6">{gameOverMessage}</p>
             <div className="flex gap-4 w-full">
               <button
                 onClick={handleRestart}
                 className="flex-1 py-3 rounded-xl bg-gradient-to-r from-[#d4af37] to-[#85581a] text-[#2b1810] font-serif font-black shadow"
               >
-                JOGAR NOVAMENTE
+                {t.playAgain}
               </button>
               <button
                 onClick={onBackToMenu}
                 className="flex-1 py-3 rounded-xl bg-[#5d4037] border border-[#d4af37]/40 text-[#ffecb3] font-serif font-bold"
               >
-                MENU
+                {t.menu}
               </button>
             </div>
           </div>
