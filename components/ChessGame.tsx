@@ -73,12 +73,16 @@ export function ChessGame({
     if (gameOverMessage) return;
 
     if (currentGame.isCheckmate()) {
-      const winner = currentGame.turn() === 'w' ? 'Black' : 'White';
-      const isUserWin = mode === 'one_player' ? winner === 'White' : winner === (onlineColor === 'w' ? 'White' : 'Black');
+      const winnerColor = currentGame.turn() === 'w' ? 'Black' : 'White';
+      const winnerName = winnerColor === 'White' 
+        ? (mode === 'one_player' ? options.playerName : onlineColor === 'w' ? options.playerName : 'Oponente')
+        : (mode === 'one_player' ? options.opponentName : onlineColor === 'b' ? options.playerName : 'Oponente');
+      const isUserWin = mode === 'one_player' ? winnerColor === 'White' : winnerColor === (onlineColor === 'w' ? 'White' : 'Black');
       
-      setGameOverMessage(`Checkmate! ${winner} wins!`);
+      setGameOverMessage(`Parabéns ${winnerName} você jogou muito bem!`);
+      soundManager.playCheckmate(soundOn, options.language);
       soundManager.playVictory(soundOn);
-      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+      confetti({ particleCount: 150, spread: 90, origin: { y: 0.5 } });
 
       if (mode === 'one_player') {
         onUpdateStats(isUserWin ? 'win' : 'loss');
@@ -87,7 +91,7 @@ export function ChessGame({
       setGameOverMessage('Game Drawn!');
       onUpdateStats('draw');
     }
-  }, [mode, onlineColor, soundOn, onUpdateStats, gameOverMessage]);
+  }, [mode, onlineColor, soundOn, onUpdateStats, gameOverMessage, options.playerName, options.opponentName, options.language]);
 
   // Chess Clock Countdown Timer Effect
   useEffect(() => {
@@ -467,9 +471,10 @@ export function ChessGame({
       {/* Game Over Modal overlay */}
       {gameOverMessage && (
         <div className="absolute inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-[#2b1810] border-4 border-[#d4af37] rounded-2xl p-6 max-w-sm w-full flex flex-col items-center text-center shadow-2xl">
+          <div className="bg-[#2b1810] border-4 border-[#d4af37] rounded-2xl p-6 max-w-sm w-full flex flex-col items-center text-center shadow-2xl animate-fade-in">
+            <span className="text-4xl mb-2 animate-bounce">🎉</span>
             <h3 className="text-2xl font-black text-[#ffecb3] font-serif mb-2">{t.gameOver}</h3>
-            <p className="text-lg text-amber-300 font-serif mb-6">{gameOverMessage}</p>
+            <p className="text-base text-amber-300 font-serif mb-6">{gameOverMessage}</p>
             <div className="flex gap-4 w-full">
               <button
                 onClick={handleRestart}

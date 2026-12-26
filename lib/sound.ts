@@ -130,6 +130,36 @@ class SoundManager {
       // Ignore audio/speech errors
     }
   }
+
+  playCheckmate(enabled: boolean = true, language: string = 'pt') {
+    if (!enabled) return;
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const text = language === 'en' ? 'Checkmate!' : language === 'es' ? '¡Jaque mate!' : 'Xeque-mate!';
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR';
+        utterance.rate = 1.0;
+        utterance.pitch = 0.85;
+
+        const voices = window.speechSynthesis.getVoices();
+        const maleVoice = voices.find(v => 
+          v.lang.startsWith(utterance.lang) && 
+          (v.name.toLowerCase().includes('male') || 
+           v.name.toLowerCase().includes('david') || 
+           v.name.toLowerCase().includes('google') || 
+           v.name.toLowerCase().includes('microsoft'))
+        );
+        if (maleVoice) {
+          utterance.voice = maleVoice;
+        }
+
+        window.speechSynthesis.speak(utterance);
+      }
+    } catch {
+      // Ignore audio/speech errors
+    }
+  }
 }
 
 export const soundManager = new SoundManager();
