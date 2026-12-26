@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Chess, Square } from 'chess.js';
 import { GameOptions, GameMode, TimeControl } from '@/types/chess';
 import { getAIMove } from '@/lib/chess-ai';
@@ -272,6 +272,38 @@ export function ChessGame({
 
   const board = game.board();
 
+  const prevCheckRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (game.inCheck() && !game.isGameOver()) {
+      if (!prevCheckRef.current) {
+        soundManager.playCheck(soundOn, options.language);
+      }
+      prevCheckRef.current = true;
+    } else {
+      prevCheckRef.current = false;
+    }
+  }, [game, soundOn, options.language]);
+
+  const getKingInCheckSquare = (): Square | null => {
+    if (!game.inCheck()) return null;
+    const turn = game.turn();
+    const board = game.board();
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const piece = board[r][c];
+        if (piece && piece.type === 'k' && piece.color === turn) {
+          const file = String.fromCharCode(97 + c);
+          const rank = 8 - r;
+          return `${file}${rank}` as Square;
+        }
+      }
+    }
+    return null;
+  };
+
+  const kingInCheckSquare = getKingInCheckSquare();
+
   // Realistic board background images based on user attachments
   const realisticBg = options.pieceStyle === 'realistic_3d'
     ? options.boardAngle === 'perspective_3d'
@@ -338,6 +370,7 @@ export function ChessGame({
               const file = String.fromCharCode(97 + cIdx);
               const rank = 8 - rIdx;
               const square = `${file}${rank}` as Square;
+              const isKingInCheck = square === kingInCheckSquare;
               const isDark = (rIdx + cIdx) % 2 === 1;
               const isSelected = selectedSquare === square;
               const isLegal = legalMoves.includes(square);
@@ -349,7 +382,7 @@ export function ChessGame({
                   key={square}
                   onClick={() => handleSquareClick(square)}
                   className={`relative flex items-center justify-center cursor-pointer transition-colors ${
-                    isDark ? 'bg-[#b58863]' : 'bg-[#f0d9b5]'
+                    isKingInCheck ? 'bg-red-600/90 ring-4 ring-red-500 animate-pulse z-20' : isDark ? 'bg-[#b58863]' : 'bg-[#f0d9b5]'
                   } ${isSelected ? 'ring-4 ring-amber-400 z-20' : ''} ${
                     isLast ? 'bg-amber-200/40' : ''
                   } ${isHint ? 'ring-4 ring-blue-400 animate-pulse z-20' : ''}`}
