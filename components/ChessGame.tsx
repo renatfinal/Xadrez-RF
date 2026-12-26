@@ -339,21 +339,21 @@ export function ChessGame({
       {/* Opponent Info Bar with Chess Clock */}
       <div className="w-full max-w-md flex items-center justify-between px-3 py-2 bg-[#1e100a]/90 border border-[#8d6e63]/60 rounded-t-xl relative z-10">
         <div className="flex items-center gap-2">
-          <ChessPiece type="k" color="b" style={options.pieceStyle} />
+          <ChessPiece type="k" color={onlineColor === 'b' ? 'w' : 'b'} style={options.pieceStyle} />
           <span className="text-sm font-serif font-bold text-[#ffecb3]">
-            {mode === 'one_player' ? `${options.opponentName} (${options.level})` : mode === 'online' ? 'Opponent' : 'Player 2'}
+            {mode === 'one_player' ? `${options.opponentName} (${options.level})` : mode === 'online' ? (onlineColor === 'b' ? 'Host (White)' : 'Opponent') : 'Player 2'}
           </span>
         </div>
         
         <div className="flex items-center gap-3">
           {options.timeControl !== 'unlimited' && (
-            <div className={`flex items-center gap-1 px-2.5 py-1 rounded font-mono font-bold text-sm border ${game.turn() === 'b' ? 'bg-[#3e2723] border-amber-400 text-amber-300 animate-pulse' : 'bg-[#1e100a] border-[#8d6e63]/40 text-[#a1887f]'}`}>
+            <div className={`flex items-center gap-1 px-2.5 py-1 rounded font-mono font-bold text-sm border ${(game.turn() === (onlineColor === 'b' ? 'w' : 'b')) ? 'bg-[#3e2723] border-amber-400 text-amber-300 animate-pulse' : 'bg-[#1e100a] border-[#8d6e63]/40 text-[#a1887f]'}`}>
               <Clock className="w-3.5 h-3.5" />
-              <span>{formatTime(blackTime)}</span>
+              <span>{formatTime(onlineColor === 'b' ? whiteTime : blackTime)}</span>
             </div>
           )}
           <div className="flex items-center gap-1">
-            <span className={`w-2.5 h-2.5 rounded-full ${game.turn() === 'b' ? 'bg-amber-400 animate-ping' : 'bg-[#5d4037]'}`}></span>
+            <span className={`w-2.5 h-2.5 rounded-full ${(game.turn() === (onlineColor === 'b' ? 'w' : 'b')) ? 'bg-amber-400 animate-ping' : 'bg-[#5d4037]'}`}></span>
           </div>
         </div>
       </div>
@@ -365,10 +365,12 @@ export function ChessGame({
         }`}
       >
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full border-2 border-[#8d6e63]/60 shadow-[inset_0_2px_8px_rgba(0,0,0,0.9)]">
-          {board.map((row, rIdx) =>
+          {(onlineColor === 'b' ? [...board].reverse().map(row => [...row].reverse()) : board).map((row, rIdx) =>
             row.map((piece, cIdx) => {
-              const file = String.fromCharCode(97 + cIdx);
-              const rank = 8 - rIdx;
+              const actualRIdx = onlineColor === 'b' ? 7 - rIdx : rIdx;
+              const actualCIdx = onlineColor === 'b' ? 7 - cIdx : cIdx;
+              const file = String.fromCharCode(97 + actualCIdx);
+              const rank = 8 - actualRIdx;
               const square = `${file}${rank}` as Square;
               const isKingInCheck = square === kingInCheckSquare;
               const isDark = (rIdx + cIdx) % 2 === 1;
@@ -406,7 +408,7 @@ export function ChessGame({
       {/* Player Info Bar with Chess Clock */}
       <div className="w-full max-w-md flex items-center justify-between px-3 py-2 bg-[#1e100a]/90 border border-[#8d6e63]/60 rounded-b-xl relative z-10">
         <div className="flex items-center gap-2">
-          <ChessPiece type="k" color="w" style={options.pieceStyle} />
+          <ChessPiece type="k" color={onlineColor === 'b' ? 'b' : 'w'} style={options.pieceStyle} />
           <span className="text-sm font-serif font-bold text-[#ffecb3]">{options.playerName}</span>
         </div>
 
